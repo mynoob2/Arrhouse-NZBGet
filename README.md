@@ -1,3 +1,21 @@
+# Arrhouse with NZBGet support
+
+**Unofficial review copy of [McGeaverBeaver/Arrhouse v1.0.48](https://github.com/McGeaverBeaver/Arrhouse/tree/v1.0.48)** · Modified December 30, 2026 · [GPL-3.0-or-later](LICENSE)
+
+This change adds a direct NZBGet connection to **Manage → Connections**. Activity shows queue progress and speed, with admin controls for pause, resume, move up and removal. SABnzbd keeps its own controls. Requests still go through the existing request service and Sonarr or Radarr.
+
+### For the Arrhouse maintainer
+
+- **[Review the implementation diff](https://github.com/mynoob2/Arrhouse-NZBGet/commit/4ebaa23f43aadda19cbedbab9eb6dd853d93923f)** or [download the patch](https://github.com/mynoob2/Arrhouse-NZBGet/raw/main/docs/nzbget-review/arrhouse-nzbget.patch). The implementation is a single commit on top of v1.0.48. The next commit adds review materials only.
+- [Setup, API choices and limitations](docs/nzbget.md) · [NZBGet client](src/lib/server/services/nzbget.ts) · [Mock integration tests](tests/nzbget.test.ts)
+- [Full validation report](docs/nzbget-review/Linux-validation.md) · [Test-by-test comparison](docs/nzbget-review/Linux-test-comparison.csv) · [Unraid staging and rollback](docs/nzbget-review/Review.md)
+
+All six NZBGet tests passed. Both versions built and passed type checks. **The full suites still have failures.** Clean v1.0.48 had 46 failures and this change had 47 on Debian under WSL1. The one additional browser failure passed on retry. Native Linux, live NZBGet and the complete Overseerr request path remain unverified.
+
+For a local review, use [the tested source snapshot](https://github.com/mynoob2/Arrhouse-NZBGet/archive/4ebaa23f43aadda19cbedbab9eb6dd853d93923f.zip) or apply the patch to v1.0.48. The Docker images and installation links in the upstream README below refer to the original project. This repository publishes no container image.
+
+---
+
 <p align="center">
   <img src="docs/images/banner.webp" alt="Arrhouse on a computer and a phone. One home page for everyone on your Plex or Jellyfin server.">
 </p>

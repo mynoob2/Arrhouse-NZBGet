@@ -1,0 +1,670 @@
+diff --git a/README.md b/README.md
+index 295b689..5c2b871 100644
+--- a/README.md
++++ b/README.md
+@@ -75,6 +75,7 @@ You need Plex or Jellyfin, one of the two. Connect what else you have, and skip
+ | **Sonarr** and **Radarr** | The coming week, downloads, and the Library page |
+ | **Tautulli** 2.18 or later | With Plex: what's popular, and better suggestions |
+ | **SABnzbd** | Pausing and removing downloads |
++| **[NZBGet](docs/nzbget.md)** | Queue, speed, pause, resume, move up and remove in Activity |
+ | **authentik**, or another OpenID Connect provider | Signing in with your own accounts and groups |
+ | **PrunerrXT** | What leaves the library soon |
+ | **OpenDVR** | TV recordings |
+diff --git a/docs/features.md b/docs/features.md
+index 5b58816..ab795b5 100644
+--- a/docs/features.md
++++ b/docs/features.md
+@@ -115,7 +115,7 @@ With **Library posters on the sign-in page**, posters from Radarr and Sonarr mov
+ - A download that needs you says why, with what came next to what was expected, and what Sonarr or Radarr said about it. When only the name is unusual, it says that it looks like the right one. You can complete the import, pick the right title, delete it, or delete it and get another release. That last one never uses the same release again.
+ - After you press a button, the alert is gone for every admin. If it didn't work, it comes back by itself and says why.
+ - Removing a download only removes what was still on its way.
+-- Each app is asked once for everyone who is looking: Sonarr and Radarr twice a minute, SABnzbd every ten seconds while something downloads. With nobody here, only a few background checks go on.
++- Each app is asked once for everyone who is looking: Sonarr and Radarr twice a minute, SABnzbd and NZBGet every ten seconds while something downloads. With nobody here, only a few background checks go on.
+ - **Keep it** protects a title in PrunerrXT.
+ - TV recordings from OpenDVR have their own tab. On Home, their row follows one of your apps: the same people see it.
+ 
+diff --git a/docs/nzbget.md b/docs/nzbget.md
+new file mode 100644
+index 0000000..c84ca57
+--- /dev/null
++++ b/docs/nzbget.md
+@@ -0,0 +1,23 @@
++# NZBGet in Activity
++
++In **Manage → Connections → NZBGet**, enter the base address reachable from the Arrhouse container, for example `http://nzbget:6789` on a shared Docker network. A base path is allowed. Omit `/jsonrpc` and keep credentials out of the address. Use a dedicated restricted username and password from NZBGet Settings → Security. Use HTTPS with a trusted certificate when crossing an untrusted network. Basic authentication alone does not encrypt traffic.
++
++Choose **Test** first. It reads both status and the queue without changing downloads. Save persists the settings even if the service is temporarily unavailable. Leave both secret fields empty to keep them at the same address. Re-enter both after changing the address. Remove the connection to stop polling.
++
++Requests continue through Seerr or Overseerr and Sonarr or Radarr. Arrhouse does not add NZBs or change download clients in those apps. Connect their queues too so Activity can match titles and route removals and replacement searches correctly.
++
++## Controls
++
++- The NZBGet heading shows download speed and pause state. Pause all and Resume all affect only that client's download queue. Post-processing and scanning are independent. SABnzbd keeps its own controls.
++- Admins can pause, resume, move up one position, or remove a queued group. Resume the queue before pausing or resuming a group. Priorities and scheduler rules can still affect execution order. Fetching, post-processing and unknown states are read-only.
++- Matched removals and Another copy use the existing Sonarr or Radarr workflow. An unmatched removal uses GroupDelete, which moves the group to history. NZBGet controls file cleanup. Treat removal as destructive. There is no manual history purge or post-job cancellation.
++- Matching uses the drone parameter when present, falling back to the numeric NZBID. Each connected Arr queue supplies up to 500 records. Only one NZBGet instance is supported. A missing or incomplete Arr queue can leave groups unmatched. Check the title and client before removing. Direct removal is blocked when a configured Arr queue reports an error.
++- Activity reports total speed and progress from group size and remaining bytes. For active downloads, time estimates come from the matched Arr job when available. Post-processing progress can differ from download progress.
++
++## API and testing
++
++Targets the NZBGet 18+ [editqueue signature](https://nzbget.com/documentation/api/editqueue/). The server uses [JSON-RPC](https://nzbget.com/documentation/api/) over POST with a Basic header, [status](https://nzbget.com/documentation/api/status/), [listgroups](https://nzbget.com/documentation/api/listgroups/), pausedownload, resumedownload and editqueue. No redirects are followed. A rejected write or unconfirmed result is reported without retrying. Refresh after a timeout before trying again.
++
++The tracking convention follows [Sonarr](https://github.com/Sonarr/Sonarr/blob/develop/src/NzbDrone.Core/Download/Clients/Nzbget/Nzbget.cs) and [Radarr](https://github.com/Radarr/Radarr/blob/develop/src/NzbDrone.Core/Download/Clients/Nzbget/Nzbget.cs).
++
++Run `npm ci`, `npm run check`, `npm run build` and `npm test -- tests/nzbget.test.ts` with Node 24. Tests use temporary configuration and loopback stand-ins.
+diff --git a/docs/unraid.md b/docs/unraid.md
+index a1da690..aa80224 100644
+--- a/docs/unraid.md
++++ b/docs/unraid.md
+@@ -7,7 +7,7 @@ You need one of these two:
+ - **Plex:** a Plex server, and the Plex account that owns it.
+ - **Jellyfin:** a Jellyfin server, version 10.10 or later, and an API key. You make one in Jellyfin under **Dashboard > API Keys**.
+ 
+-Seerr, Sonarr, Radarr, SABnzbd, PrunerrXT, OpenDVR and OPNsense are optional. So is Tautulli, which only works with Plex.
++Seerr, Sonarr, Radarr, SABnzbd, NZBGet, PrunerrXT, OpenDVR and OPNsense are optional. So is Tautulli, which only works with Plex.
+ 
+ ## Install
+ 
+@@ -37,7 +37,7 @@ A container with its own IP address may not reach apps at your server's own addr
+ 3. Connect your media server.
+    - **Plex:** sign in with the account that owns the server.
+    - **Jellyfin:** select **I use Jellyfin instead**. Enter its address, the API key, and the address people open Jellyfin at.
+-4. Connect the apps the site finds. Seerr brings Sonarr and Radarr along, and has to use the same Plex or Jellyfin server. Tautulli and SABnzbd need their API key. Skip what you don't have.
++4. Connect the apps the site finds. Seerr brings Sonarr and Radarr along, and has to use the same Plex or Jellyfin server. Tautulli and SABnzbd need their API key. Skip what you don't have. Add [NZBGet](nzbget.md) manually in Connections after setup.
+ 5. Choose how people sign in: with Plex or Jellyfin, or with authentik or another OpenID Connect provider. [Signing in](sign-in.md) explains both.
+ 
+ The first person to sign in at the end is the admin. The code stops working then.
+diff --git a/src/lib/ManagePanel.svelte b/src/lib/ManagePanel.svelte
+index 16d36b1..2f31c82 100644
+--- a/src/lib/ManagePanel.svelte
++++ b/src/lib/ManagePanel.svelte
+@@ -329,10 +329,12 @@
+ 				<div class="going">
+ 					<div><strong>{d.title}</strong><p class="soft">{d.percent}% · {d.note}</p></div>
+ 					<div class="acts">
++						{#if page.data.admin || !d.id.startsWith('nzbget-')}
+ 						{#if d.canPause}<button class="btn sec" disabled={busy !== ''} onclick={() => step(d.id, d.paused ? 'resume' : 'pause')}>{d.paused ? 'Resume' : 'Pause'}</button>{/if}
+ 						{#if d.canMove}<button class="btn sec" disabled={busy !== ''} onclick={() => step(d.id, 'up')}>Move up</button>{/if}
+ 						{#if d.canRetry}<Remove title={d.title} what="Another copy" words press={() => step(d.id, 'again')} />{/if}
+-						<Remove title={d.title} words press={() => step(d.id, 'remove')} />
++						{#if d.canRemove !== false}<Remove title={d.title} words press={() => step(d.id, 'remove')} />{/if}
++						{/if}
+ 					</div>
+ 				</div>
+ 			{/each}
+diff --git a/src/lib/server/services/activity.ts b/src/lib/server/services/activity.ts
+index af85896..cc003dc 100644
+--- a/src/lib/server/services/activity.ts
++++ b/src/lib/server/services/activity.ts
+@@ -7,6 +7,7 @@ import { cameBack, clearHandled, handle, isHandled, refuseHandled, settle } from
+ import { ServiceError } from './http.js';
+ import { findByGuid, getItem, mediaReady, sectionsFor, type Item } from './media.js';
+ import { keepIt, leaving, type Goodbye } from './prunerrxt.js';
++import { editGroup, nzbQueue, pauseNzbget, type Group } from './nzbget.js';
+ import { moveTo, pauseAll, pauseOne, removeOne, sabQueue, type Slot } from './sabnzbd.js';
+ import { isAnothers, likely, plain, type Likely } from './release-names.js';
+ import { requestsFor, titleDetails, toTitle, type Kind } from './seerr.js';
+@@ -15,7 +16,7 @@ import { forgetStreams, watching } from './streams.js';
+ /** What the services are doing right now, in words, and the few things an admin can do about it. */
+ 
+ /** After somebody did something about a download. The disks and the rest didn't change because of it. */
+-export const forgetActivity = () => ([queues.sonarr, queues.radarr, sabQueue].forEach((s) => s.forget()), (looked = 0));
++export const forgetActivity = () => ([queues.sonarr, queues.radarr, sabQueue, nzbQueue].forEach((s) => s.forget()), (looked = 0));
+ /** After a connection changed. */
+ export function forgetServices() {
+ 	forgetActivity();
+@@ -269,25 +270,34 @@ function jobNote({ first, all }: Job, who: string): string {
+ // ---- The page.
+ 
+ async function everything() {
+-	const [sonarr, radarr, sab] = await Promise.all([queues.sonarr.get(), queues.radarr.get(), sabQueue.get()]);
++	const [sonarr, radarr, sab, nzbget] = await Promise.all([queues.sonarr.get(), queues.radarr.get(), sabQueue.get(), nzbQueue.get()]);
+ 	const list = [...jobs('radarr', radarr.value ?? []), ...jobs('sonarr', sonarr.value ?? [])];
+ 	const slots = sab.value?.slots ?? [];
+ 	await settle((key) => {
+-		const [app, id] = [key.slice(0, key.indexOf('-')) as Arr | 'sab', key.slice(key.indexOf('-') + 1)];
+-		if ({ sonarr, radarr, sab }[app]?.error) return null;
+-		return list.some((j) => keyOf(j) === key) || slots.some((s) => s.nzo_id === id);
++		const [app, id] = [key.slice(0, key.indexOf('-')) as Arr | 'sab' | 'nzbget', key.slice(key.indexOf('-') + 1)];
++		if ({ sonarr, radarr, sab, nzbget }[app]?.error) return null;
++		const groups = nzbget.value?.groups ?? [];
++		if (app === 'nzbget') return groups.some((g) => String(g.id) === id);
++		return list.some((j) => keyOf(j) === key) || slots.some((s) => s.nzo_id === id) || (app !== 'sab' && groups.some((g) => g.downloadId === id));
+ 	});
+-	return { sonarr, radarr, sab, whole: list, list: list.filter((j) => !isHandled(keyOf(j))) };
++	return { sonarr, radarr, sab, nzbget, whole: list, list: list.filter((j) => !isHandled(keyOf(j))) };
+ }
+ type Everything = Awaited<ReturnType<typeof everything>>;
+ 
+-/** Downloads in the order they come in. SABnzbd's own list comes first, because only that one can be reordered. */
+-function inOrder({ list, sab }: Everything): { slot: Slot | null; job: Job | null }[] {
++/** Each client has its own order. Append unmatched Arr jobs once. */
++interface Row { slot: Slot | null; group?: Group; job: Job | null }
++const rowId = ({ slot, group, job }: Row) => group ? `nzbget-${group.id}` : slot ? `sab-${slot.nzo_id}` : job!.id;
++
++function inOrder({ list, sab, nzbget }: Everything): Row[] {
+ 	const slots = (sab.value?.slots ?? []).filter((s) => !['sab', ...ARRS].some((app) => isHandled(`${app}-${s.nzo_id}`))).map((slot) => ({ slot, job: list.find((j) => j.first.downloadId === slot.nzo_id) ?? null }));
+-	const taken = new Set(slots.map((s) => s.job));
+-	return [...list.filter((j) => !taken.has(j) && !troubleWith(j)).map((job) => ({ slot: null, job })), ...slots].sort((a, b) => Number(!a.slot) - Number(!b.slot));
+-}
+-const inQueue = (all: Everything, job: Job) => (all.sab.value?.slots ?? []).some((s) => s.nzo_id === job.first.downloadId);
++	const groups = (nzbget.value?.groups ?? []).filter((g) =>
++		!isHandled(`nzbget-${g.id}`) && !ARRS.some((app) => isHandled(`${app}-${g.downloadId}`))
++	).map((group) => ({ slot: null, group, job: list.find((j) => j.first.downloadId === group.downloadId) ?? null }));
++	const taken = new Set([...slots, ...groups].map((s) => s.job));
++	return [...slots, ...groups, ...list.filter((j) => !taken.has(j) && !troubleWith(j)).map((job) => ({ slot: null, job }))];
++}
++const inQueue = (all: Everything, job: Job) => (all.sab.value?.slots ?? []).some((s) => s.nzo_id === job.first.downloadId) ||
++	all.nzbget.value?.groups.some((g) => g.downloadId === job.first.downloadId);
+ const problems = (all: Everything, list = all.list) => list.filter((j) => troubleWith(j) && !inQueue(all, j));
+ 
+ async function lowSpace(): Promise<{ title: string; note: string } | null> {
+@@ -333,9 +343,26 @@ function asDownloads(all: Everything, sections: string[], only: (job: Job | null
+ 	const paused = sab?.paused ?? false;
+ 	let place = 0;
+ 	const placed = inOrder(all).map((row) => ({ ...row, at: row.slot && row.slot.status !== 'Paused' ? place++ : -1 }));
+-	return Promise.all(placed.filter(({ job }) => only(job)).map(async ({ slot, job, at }): Promise<Download> => {
++	return Promise.all(placed.filter(({ job }) => only(job)).map(async ({ slot, group, job, at }): Promise<Download> => {
+ 		const asked = job && askedBy(job);
+ 		const who = asked ? `for ${asked.who}` : '';
++		if (group) {
++			const queue = all.nzbget.value!;
++			const id = `nzbget-${group.id}`;
++			const stopped = group.status === 'PAUSED';
++			const eta = job && about(minutes(job.first.timeleft));
++			const state = !group.editable ? capital(group.status.toLowerCase().replaceAll('_', ' ')) + ' (read only)'
++				: stopped || queue.paused ? 'Paused' : group.status === 'DOWNLOADING' ? (eta ? `${capital(eta)} left` : 'Downloading') : 'Queued';
++			return {
++				id, title: job ? nameOf(job) : group.name,
++				...(job ? await lookOfJob(job, sections) : { poster: '', href: '' }),
++				note: words(cameBack(job ? keyOf(job) : id), 'NZBGet', state, group.size ? sizes(group.left, group.size) : '', who),
++				percent: group.size ? clamp(100 * (1 - group.left / group.size)) : 0,
++				paused: stopped, canPause: group.editable && !queue.paused,
++				canMove: group.editable && queue.groups[0] !== group,
++				canRemove: group.editable, canRetry: group.editable && job !== null && wanted(job).length > 0
++			};
++		}
+ 		const size = job?.all[0].size ?? 0;
+ 		return {
+ 			id: slot ? `sab-${slot.nzo_id}` : job!.id, title: job ? nameOf(job) : slot!.filename,
+@@ -377,6 +404,7 @@ export interface Activity {
+ 	errors: Record<'downloads' | 'watching' | 'cleanup', string[]>;
+ 	space: { title: string; note: string } | null;
+ 	problems: Problem[];
++	nzbget: { paused: boolean; speed: string } | null;
+ 	speed: string;
+ 	paused: boolean;
+ 	downloads: Download[];
+@@ -398,11 +426,15 @@ export async function activity(user: Pick<SessionUser, 'id' | 'email' | 'role'>)
+ 	const [troubles, downloads] = await Promise.all([asProblems(problems(all), sections), asDownloads(all, sections)]);
+ 
+ 	return {
+-		connected: { downloads: on('sonarr') || on('radarr') || on('sabnzbd'), sab: sab !== null, watching: mediaReady(), cleanup: on('prunerrxt') },
++		connected: { downloads: on('sonarr') || on('radarr') || on('sabnzbd') || on('nzbget'), sab: sab !== null, watching: mediaReady(), cleanup: on('prunerrxt') },
+ 		errors: {
+-			downloads: [...down('sonarr', all.sonarr.error), ...down('radarr', all.radarr.error), ...down('sabnzbd', all.sab.error)],
++			downloads: [...down('sonarr', all.sonarr.error), ...down('radarr', all.radarr.error), ...down('sabnzbd', all.sab.error), ...down('nzbget', all.nzbget.error)],
+ 			watching: down(mediaServer(), watched.error), cleanup: down('prunerrxt', goodbyes.error)
+ 		},
++		nzbget: all.nzbget.value && {
++			paused: all.nzbget.value.paused,
++			speed: all.nzbget.value.speed ? `${(all.nzbget.value.speed / 1e6).toFixed(2)} MB per second` : ''
++		},
+ 		space, problems: troubles, downloads, paused,
+ 		speed: speed >= 1e5 && !paused ? `${speed >= 1e6 ? Math.round(speed / 1e6) : (speed / 1e6).toFixed(1)} MB per second` : '',
+ 		watching: watched.list, capacity: watched.capacity,
+@@ -421,7 +453,7 @@ export type Done = { message: string; log: string };
+ const GONE = 'That one isn’t on the list anymore.';
+ 
+ async function fresh() {
+-	for (const s of [queues.sonarr, queues.radarr, sabQueue]) s.forget();
++	for (const s of [queues.sonarr, queues.radarr, sabQueue, nzbQueue]) s.forget();
+ 	return everything();
+ }
+ 
+@@ -437,35 +469,52 @@ export async function findJob(id: string): Promise<Job> {
+ 	return job;
+ }
+ 
+-export async function setPaused(paused: boolean): Promise<Done> {
++export async function setPaused(paused: boolean, nzbget = false): Promise<Done> {
++	if (nzbget) {
++		await pauseNzbget(paused);
++		return { message: paused ? 'NZBGet downloads are paused.' : 'NZBGet downloads are running again.', log: paused ? 'Paused NZBGet downloads' : 'Resumed NZBGet downloads' };
++	}
+ 	await pauseAll(paused);
+ 	return paused ? { message: 'All downloads are paused.', log: 'Paused all downloads' } : { message: 'Downloads are running again.', log: 'Resumed all downloads' };
+ }
+ 
+ export async function changeDownload(id: string, what: Step): Promise<Done> {
+ 	const all = await fresh();
+-	const row = inOrder(all).find(({ slot, job }) => (slot ? `sab-${slot.nzo_id}` : job!.id) === id);
+-	if (!row) throw new ServiceError(all.sab.error || GONE);
+-	const { slot, job } = row;
+-	const name = job ? nameOf(job) : slot!.filename;
++	const row = inOrder(all).find((r) => rowId(r) === id);
++	if (!row) throw new ServiceError((id.startsWith('nzbget-') ? all.nzbget.error : all.sab.error) || GONE);
++	const { slot, group, job } = row;
++	const name = job ? nameOf(job) : group?.name ?? slot!.filename;
++	if (group && !group.editable) throw new ServiceError('NZBGet controls are unavailable at this stage.');
+ 	if (what === 'remove') {
+ 		// Sonarr and Radarr take it out of the download app as well, and stop waiting for it.
+ 		if (job) await takeAway(job);
+-		else await handle(`sab-${slot!.nzo_id}`, 'remove', () => removeOne(slot!.nzo_id));
++		else if (group) {
++			if (all.sonarr.error || all.radarr.error) throw new ServiceError('Cannot check who manages this NZBGet download. Try again when the queues are available.');
++			await handle(id, 'remove', () => editGroup(group.id, 'remove'));
++		} else await handle(`sab-${slot!.nzo_id}`, 'remove', () => removeOne(slot!.nzo_id));
+ 		return { message: `${name} was removed.`, log: `Removed the download of ${name}` };
+ 	}
+ 	if (what === 'again') {
+ 		if (!job) throw new ServiceError('It isn’t clear which title this is, so there is nothing to look for. Remove it instead.');
+ 		return anotherCopy(job);
+ 	}
+-	if (!slot) throw new ServiceError('Only downloads in SABnzbd can be paused or moved.');
++	if (what === 'import') throw new ServiceError('Import is unavailable here.');
++	if (!slot && !group) throw new ServiceError('Only downloads in SABnzbd or NZBGet can be paused or moved.');
+ 	if (what === 'up') {
+-		const slots = all.sab.value!.slots;
+-		const above = slots[slots.indexOf(slot) - 1];
+-		if (above) await moveTo(slot.nzo_id, above.nzo_id);
++		if (group) {
++			if (all.nzbget.value!.groups[0] === group) throw new ServiceError('That download is already first.');
++			await editGroup(group.id, 'up');
++		} else if (slot) {
++			const slots = all.sab.value!.slots;
++			const above = slots[slots.indexOf(slot) - 1];
++			if (above) await moveTo(slot.nzo_id, above.nzo_id);
++		}
+ 		return { message: `${name} moved up.`, log: `Moved up the download of ${name}` };
+ 	}
+-	await pauseOne(slot.nzo_id, what === 'pause');
++	if (group) {
++		if (all.nzbget.value!.paused) throw new ServiceError('Resume the NZBGet queue first.');
++		await editGroup(group.id, what);
++	} else if (slot) await pauseOne(slot.nzo_id, what === 'pause');
+ 	return what === 'pause' ? { message: `${name} is paused.`, log: `Paused the download of ${name}` } : { message: `${name} is running again.`, log: `Resumed the download of ${name}` };
+ }
+ 
+diff --git a/src/lib/server/services/connections.ts b/src/lib/server/services/connections.ts
+index c37cc9d..cdef402 100644
+--- a/src/lib/server/services/connections.ts
++++ b/src/lib/server/services/connections.ts
+@@ -1,4 +1,5 @@
+ import { getSecret, getSetting, hasSecret, setSecret, setSetting } from '../db.js';
++import { tryNzbget } from './nzbget.js';
+ import { tryDvr } from './opendvr.js';
+ import { getJson, join, ServiceError } from './http.js';
+ import { tryOpnsense } from './internet.js';
+@@ -67,6 +68,11 @@ export const SERVICES = {
+ 		keyHelp: 'In Tautulli, open Settings > Web Interface. It is at the bottom, under API.',
+ 		example: 'http://192.168.1.10:8181', test: tryTautulli
+ 	},
++	nzbget: {
++		name: 'NZBGet', use: 'Controlling downloads in Activity', keyLabel: 'Username', secretLabel: 'Password',
++		keyHelp: 'Use the NZBGet base address without /jsonrpc. Enter the restricted username and password from Settings > Security.',
++		example: 'http://192.168.1.10:6789', test: tryNzbget
++	},
+ 	sabnzbd: {
+ 		name: 'SABnzbd', use: 'Controlling downloads in Activity', keyLabel: 'API key', example: 'http://192.168.1.10:8080',
+ 		async test(url, key) {
+diff --git a/src/lib/server/services/handled.ts b/src/lib/server/services/handled.ts
+index 9ffcf1c..c52a7ef 100644
+--- a/src/lib/server/services/handled.ts
++++ b/src/lib/server/services/handled.ts
+@@ -109,7 +109,7 @@ export async function settle(listed: (key: string) => boolean | null) {
+ 		const arr = key.split('-')[0];
+ 		if (p.done === Infinity && Date.now() >= p.ask) await askAbout(arr as Arr, p);
+ 		if (p.back || Date.now() - p.done < seconds(GRACE)) return;
+-		const app = arr === 'sonarr' || arr === 'radarr' ? SERVICES[arr].name : 'SABnzbd';
++		const app = arr === 'sonarr' || arr === 'radarr' ? SERVICES[arr].name : arr === 'nzbget' ? 'NZBGet' : 'SABnzbd';
+ 		p.back =
+ 			p.what === 'import' ? `The import didn’t finish. ${app} tried it, but the download is still waiting there.`
+ 			: p.what === 'again' ? `${app} still lists this download, so getting another release may not have worked.`
+diff --git a/src/lib/server/services/manage.ts b/src/lib/server/services/manage.ts
+index 4bd34b6..ed3de98 100644
+--- a/src/lib/server/services/manage.ts
++++ b/src/lib/server/services/manage.ts
+@@ -329,7 +329,8 @@ async function download({ arr, work }: Target, id: string, what: Step, user: Pic
+ 		if (user.role !== 'admin') throw new ServiceError('Only an admin can import it by hand.');
+ 		return importNow(id);
+ 	}
+-	return id.startsWith('sab-') || (what !== 'again' && what !== 'remove') ? changeDownload(id, what) : fixProblem(id, what);
++	if (id.startsWith('nzbget-') && user.role !== 'admin') throw new ServiceError('Only an admin can control NZBGet.');
++	return id.startsWith('nzbget-') || id.startsWith('sab-') || (what !== 'again' && what !== 'remove') ? changeDownload(id, what) : fixProblem(id, what);
+ }
+ 
+ export async function change(key: string, c: Change, user: Pick<SessionUser, 'id' | 'email' | 'role' | 'name'>): Promise<Done> {
+diff --git a/src/lib/server/services/nzbget.ts b/src/lib/server/services/nzbget.ts
+new file mode 100644
+index 0000000..91952c5
+--- /dev/null
++++ b/src/lib/server/services/nzbget.ts
+@@ -0,0 +1,73 @@
++import { connection } from './connections.js';
++import { join, request, ServiceError } from './http.js';
++import { recent } from './recent.js';
++
++type Login = { url: string; key: string };
++const invalid = () => new ServiceError('Unexpected NZBGet response. Check the address and NZBGet version.');
++
++async function rpc({ url, key }: Login, method: string, params: unknown[] = []) {
++	// Never forward RPC error text, response bodies or redirect locations.
++	const headers = { 'Content-Type': 'application/json', Authorization: 'Basic ' + Buffer.from(key).toString('base64') };
++	const body = JSON.stringify({ method, params, id: 1 });
++	const response = await request(join(url, '/jsonrpc'), headers, 5000, { method: 'POST', body }).catch((error) => {
++		if (error.status === 401 || error.status === 403) throw new ServiceError('NZBGet refused access. Check the username, password and permissions.');
++		throw new ServiceError(error.status ? `NZBGet returned HTTP ${error.status}. Check the direct address.` : 'Could not reach NZBGet in time. Check the address and network.');
++	});
++	const reply = await response.json().catch(() => null);
++	if (reply?.error) throw new ServiceError('NZBGet rejected the request. Check permissions and API version.');
++	if (!reply || typeof reply !== 'object' || !Object.hasOwn(reply, 'result')) throw invalid();
++	return reply.result as unknown;
++}
++
++function record(value: unknown): value is Record<string, unknown> {
++	return !!value && typeof value === 'object' && !Array.isArray(value);
++}
++
++function bytes(group: Record<string, unknown>, field: string) {
++	const hi = group[field + 'Hi'], lo = group[field + 'Lo'], mb = group[field + 'MB'];
++	if (typeof hi === 'number' && typeof lo === 'number') return hi * 2 ** 32 + (lo >>> 0);
++	return typeof mb === 'number' && mb >= 0 ? mb * 1048576 : 0;
++}
++
++function group(raw: unknown) {
++	if (!record(raw)) throw invalid();
++	const { NZBID: id, NZBName: name, Status: status, Parameters } = raw;
++	if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0 || typeof name !== 'string' || !name || typeof status !== 'string' || !status) throw invalid();
++	// Sonarr and Radarr track their own parameter when present. Only NZBID goes to editqueue.
++	const drone = Array.isArray(Parameters) && Parameters.find((p) => p?.Name === 'drone');
++	const downloadId = typeof drone?.Value === 'string' && drone.Value ? drone.Value : String(id);
++	const size = bytes(raw, 'FileSize'), left = bytes(raw, 'RemainingSize');
++	const editable = ['QUEUED', 'PAUSED', 'DOWNLOADING'].includes(status);
++	return { id, name, downloadId, status, size, left, editable };
++}
++export type Group = ReturnType<typeof group>;
++
++async function queue(login: Login) {
++	const [status, list] = await Promise.all([rpc(login, 'status'), rpc(login, 'listgroups', [0])]);
++	if (!record(status) || typeof status.DownloadPaused !== 'boolean' || typeof status.DownloadRate !== 'number' || status.DownloadRate < 0 || !Array.isArray(list)) throw invalid();
++	const groups = list.map(group);
++	if (new Set(groups.map((g) => g.id)).size !== groups.length) throw invalid();
++	return { paused: status.DownloadPaused, speed: status.DownloadRate, groups };
++}
++
++export async function tryNzbget(url: string, key: string) {
++	await queue({ url, key });
++	return 'Connected.';
++}
++
++export const nzbQueue = recent(async () => {
++	const login = connection('nzbget');
++	return login ? queue(login) : null;
++}, (q) => q && !q.paused && q.groups.some((g) => g.status !== 'PAUSED') ? 10 : 30);
++
++async function change(method: string, params: unknown[] = []) {
++	const login = connection('nzbget');
++	if (!login) throw new ServiceError('NZBGet is not connected.');
++	const confirmed = await rpc(login, method, params).finally(() => nzbQueue.forget());
++	if (confirmed !== true) throw new ServiceError('NZBGet did not confirm the change. Refresh the queue and check its status.');
++}
++
++export const pauseNzbget = (paused: boolean) => change(paused ? 'pausedownload' : 'resumedownload');
++const commands = { pause: 'GroupPause', resume: 'GroupResume', up: 'GroupMoveOffset', remove: 'GroupDelete' };
++export const editGroup = (id: number, action: keyof typeof commands) =>
++	change('editqueue', [commands[action], action === 'up' ? '-1' : '', [id]]);
+diff --git a/src/lib/types.ts b/src/lib/types.ts
+index b4b1a07..d13a7bb 100644
+--- a/src/lib/types.ts
++++ b/src/lib/types.ts
+@@ -174,7 +174,7 @@ export interface Problem extends Line {
+ 	waiting: boolean;
+ 	canRetry: boolean;
+ }
+-export interface Download extends Line { note: string; percent: number; paused: boolean; canPause: boolean; canMove: boolean; canRetry: boolean }
++export interface Download extends Line { note: string; percent: number; paused: boolean; canRemove?: boolean; canPause: boolean; canMove: boolean; canRetry: boolean }
+ /**
+  * How much of the upload at home is left, in percent, or null as long as that is being counted. The numbers behind it,
+  * in Mbps, are for admins: what Plex uses, or the whole home when Plex has no limit, and what is still `free` for it. `live` when there is more to ask than Plex, and
+diff --git a/src/routes/(settings)/manage/+page.server.ts b/src/routes/(settings)/manage/+page.server.ts
+index aa212b6..8106195 100644
+--- a/src/routes/(settings)/manage/+page.server.ts
++++ b/src/routes/(settings)/manage/+page.server.ts
+@@ -47,6 +47,11 @@ function read(data: FormData) {
+ 	const url = cleanUrl(text(data, 'url', 500));
+ 	if (!url) return no(`Enter a full address, such as ${SERVICES[id].example}`);
+ 	const parts = 'secretLabel' in SERVICES[id] ? [text(data, 'key', 500), text(data, 'secret', 500)] : null;
++	if (id === 'nzbget') {
++		if (!/^\/[\w./-]*$/.test(new URL(url).pathname) || url.endsWith('/jsonrpc')) return no('Use the NZBGet base address without credentials or /jsonrpc.');
++		if (parts?.[0].includes(':')) return no('The NZBGet username cannot contain a colon.');
++		if (!parts?.[0] !== !parts?.[1]) return no('Enter both the NZBGet username and password.');
++	}
+ 	if (parts && !parts[0] !== !parts[1]) return no('Enter both the key and the secret.');
+ 	const typed = parts ? parts.filter(Boolean).join(':') : text(data, 'key', 500);
+ 	const speed = text(data, 'speed', 12);
+@@ -54,7 +59,8 @@ function read(data: FormData) {
+ 	const saved = getSetting(`url:${id}`);
+ 	// A saved key only ever goes to the address it was saved for.
+ 	const sameHost = saved !== '' && new URL(saved).origin === new URL(url).origin;
+-	const key = typed || (sameHost ? getSecret(id) : '');
++	const key = typed || (sameHost && (id !== 'nzbget' || saved === url) ? getSecret(id) : '');
++	if (!key && id === 'nzbget') return no('Enter the NZBGet username and password for this address.');
+ 	if (!key) return no(saved && !sameHost ? 'The address changed, so please enter the key again.' : 'Enter the key too.');
+ 	const typedPublic = text(data, 'public', 500);
+ 	const open = typedPublic ? cleanUrl(typedPublic) : '';
+diff --git a/src/routes/activity/+page.server.ts b/src/routes/activity/+page.server.ts
+index 2e5d40b..8552aa1 100644
+--- a/src/routes/activity/+page.server.ts
++++ b/src/routes/activity/+page.server.ts
+@@ -39,7 +39,7 @@ export const actions: Actions = {
+ 		const said = what === 'fixed' || what === 'remove' ? closeReport(Number(text(data, 'id')), what === 'fixed', locals.user!.name) : { ok: false, message: 'That didn’t work. Reload the page and try again.' };
+ 		return said.ok ? said : fail(400, said);
+ 	},
+-	all: act((_, what) => (what === 'pause' || what === 'resume' ? setPaused(what === 'pause') : null)),
++	all: act((id, what) => ((!id || id === 'nzbget') && (what === 'pause' || what === 'resume') ? setPaused(what === 'pause', id === 'nzbget') : null)),
+ 	download: act((id, what) => (what === 'pause' || what === 'resume' || what === 'up' || what === 'again' || what === 'remove' ? changeDownload(id, what) : null)),
+ 	fix: act((id, what) => (what === 'import' ? importNow(id) : what === 'again' || what === 'remove' ? fixProblem(id, what) : null)),
+ 	stuck: act(() => clearStuck()),
+diff --git a/src/routes/activity/+page.svelte b/src/routes/activity/+page.svelte
+index e580571..28092f7 100644
+--- a/src/routes/activity/+page.svelte
++++ b/src/routes/activity/+page.svelte
+@@ -132,11 +132,20 @@
+ 			<h2>Downloads</h2>
+ 			{#if a.connected.sab && (a.downloads.length || a.paused)}
+ 				<form method="POST" action="?/all" {@attach keep}>
++					{#if a.nzbget}SABnzbd{/if}
+ 					{#if a.speed}<span class="soft">{a.speed}</span>{/if}
+ 					<button class="btn sec" name="do" value={a.paused ? 'resume' : 'pause'}>{a.paused ? 'Resume all' : 'Pause all'}</button>
+ 				</form>
+ 			{/if}
+ 		</div>
++		{#if a.nzbget}
++			<form class="top" method="POST" action="?/all" {@attach keep}>
++				<input type="hidden" name="id" value="nzbget" />
++				<strong>NZBGet</strong>
++				<span class="soft">{a.nzbget.paused ? 'Paused' : a.nzbget.speed || 'Idle'}</span>
++				<button class="btn sec" name="do" value={a.nzbget.paused ? 'resume' : 'pause'}>{a.nzbget.paused ? 'Resume all' : 'Pause all'}</button>
++			</form>
++		{/if}
+ 		{@render troubles(a.errors.downloads)}
+ 		<div>
+ 			{#each a.downloads as d (d.id)}
+@@ -150,14 +159,14 @@
+ 							</button>
+ 						{/if}
+ 						{#if d.canRetry}<Remove title={d.title} what="Another copy" value="again" words />{/if}
+-						<Remove title={d.title} />
++						{#if d.canRemove !== false}<Remove title={d.title} />{/if}
+ 					</form>
+ 				</ActivityRow>
+ 			{:else}
+ 				{#if !a.errors.downloads.length}<p class="soft none">Nothing is downloading.</p>{/if}
+ 			{/each}
+ 		</div>
+-		{#if data.manages.includes('connections') && !a.connected.sab && !a.errors.downloads.length}<p class="soft">Connect SABnzbd in <a class="txt" href="/manage">Connections</a> to pause downloads and change their order.</p>{/if}
++		{#if data.manages.includes('connections') && !a.connected.sab && !a.nzbget && !a.errors.downloads.length}<p class="soft">Connect SABnzbd or NZBGet in <a class="txt" href="/manage">Connections</a> to pause downloads and change their order.</p>{/if}
+ 	</section>
+ {/if}
+ 
+diff --git a/tests/nzbget.test.ts b/tests/nzbget.test.ts
+new file mode 100644
+index 0000000..a7b8b71
+--- /dev/null
++++ b/tests/nzbget.test.ts
+@@ -0,0 +1,154 @@
++import { createServer } from 'node:http';
++import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
++import { App, Visitor } from './app.ts';
++import { control, KEYS, PEOPLE, resetWork, startStandIns, work } from './stand-ins.ts';
++
++let app: App, admin: Visitor, friend: Visitor, url: string;
++let services: Awaited<ReturnType<typeof startStandIns>>;
++const credentials = { key: 'fixture-user', secret: 'test:password' };
++const token = Buffer.from(credentials.key + ':' + credentials.secret).toString('base64');
++const writes: unknown[] = [];
++let mode = '', paused = false;
++const server = createServer(async (req, res) => {
++	if (req.method !== 'POST' || req.url !== '/base/jsonrpc') return void res.writeHead(404).end();
++	if (req.headers.authorization !== 'Basic ' + token) return void res.writeHead(401).end(credentials.secret);
++	let body = '';
++	for await (const part of req) body += part;
++	const { method, params, id } = JSON.parse(body);
++	const result = (result: unknown) => res.end(JSON.stringify({ id, result }));
++	if (mode === 'error') return void res.end(JSON.stringify({ error: { message: credentials.secret } }));
++	if (mode === 'bad') return void res.end('<html>login</html>');
++	if (method === 'status') return void result({ DownloadPaused: paused, DownloadRate: 1500000 });
++	if (method === 'listgroups') return void result([
++		{ NZBID: 42, NZBName: 'hidden-release', Status: 'DOWNLOADING', FileSizeHi: 2, FileSizeLo: 0, RemainingSizeHi: 1, RemainingSizeLo: 0,
++			Parameters: [{ Name: 'drone', Value: 'fixture-track' }, { Name: 'private', Value: credentials.secret }] },
++		{ NZBID: 43, NZBName: 'manual.nzb', Status: 'PAUSED', FileSizeMB: 1024, RemainingSizeMB: 512 },
++		{ NZBID: 44, NZBName: 'finished.nzb', Status: 'UNPACKING' }
++	]);
++	writes.push([method, params]);
++	if (method === 'pausedownload' || method === 'resumedownload') paused = method === 'pausedownload';
++	result(mode !== 'false');
++});
++const save = () => admin.post('/manage?/save', { id: 'nzbget', url, ...credentials });
++const act = (id: string, what: string, who = admin) => who.post('/activity?/' + (id === 'nzbget' ? 'all' : 'download'), { id, do: what });
++const safe = (text: string) => {
++	for (const secret of [credentials.key, credentials.secret, token]) expect(text).not.toContain(secret);
++};
++
++beforeAll(async () => {
++	await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
++	url = 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/base';
++	services = await startStandIns();
++	app = await new App({ PLEX_TV_URL: services.tv, OWNER: 'alex@example.com' }).start({ LOCAL_LOGIN: 'true' });
++	const local = new Visitor(app.url);
++	await local.post('/auth/local', { code: app.code() });
++	await local.post('/manage/sign-in?/save', { issuer: `${services.oidc}/application/o/home/`, clientId: 'home', secret: KEYS.oidc, adminGroups: 'arrhouse-admins' });
++	admin = new Visitor(app.url);
++	friend = new Visitor(app.url);
++	control.person = PEOPLE.admin;
++	await admin.go('/auth/login?with=authentik');
++	control.person = PEOPLE.friend;
++	await friend.go('/auth/login?with=authentik');
++	for (const id of ['sonarr', 'sabnzbd'] as const) await admin.post('/manage?/save', { id, url: services[id], key: KEYS[id] });
++}, 60000);
++
++afterAll(async () => {
++	server.close();
++	await app.stop();
++	services.close();
++});
++
++beforeEach(async () => {
++	resetWork();
++	work.rows.sonarr[3].downloadId = 'fixture-track';
++	writes.length = 0;
++	mode = '';
++	paused = false;
++	const saved = await save();
++	expect(saved.html).toContain('Saved. Connected');
++	safe(saved.html);
++});
++
++it('merges drone IDs, keeps SABnzbd separate and hides credentials and raw groups', async () => {
++	const { html } = await admin.go('/activity');
++	safe(html + app.log);
++	expect(html).toContain('1.50 MB per second');
++	expect(html).toContain('38 MB per second');
++	expect(html).toContain('4.3 of 8.6 GB');
++	expect(html).toContain('manual.nzb');
++	expect(html).toContain('Unpacking (read only)');
++	expect(html).not.toContain('hidden-release');
++	expect(html.replace(/<!--.*?-->/g, '').match(/<h3[^>]*>Kitchen Rivals, season 2, episode 6/g)).toHaveLength(1);
++	expect((await act('nzbget-42', 'remove')).status).toBe(200);
++	expect(work.rows.sonarr.some((r) => r.id === 8)).toBe(false);
++	expect(writes).toEqual([]);
++});
++
++it('sends group IDs and v18 editqueue arguments, and scopes global changes', async () => {
++	await act('nzbget', 'pause');
++	expect(paused).toBe(true);
++	expect(work.paused).toBe(false);
++	await act('nzbget', 'resume');
++	await act('nzbget-42', 'pause');
++	await act('nzbget-43', 'resume');
++	await act('nzbget-43', 'up');
++	await act('nzbget-43', 'remove');
++	expect(writes).toEqual([
++		['pausedownload', []], ['resumedownload', []],
++		['editqueue', ['GroupPause', '', [42]]], ['editqueue', ['GroupResume', '', [43]]],
++		['editqueue', ['GroupMoveOffset', '-1', [43]]], ['editqueue', ['GroupDelete', '', [43]]]
++	]);
++});
++
++it('matches numeric Arr download IDs when the drone parameter is missing', async () => {
++	work.rows.sonarr[3].downloadId = '43';
++	await save();
++	const { html } = await admin.go('/activity');
++	expect(html).not.toContain('manual.nzb');
++	expect(html).toContain('Kitchen Rivals, season 2, episode 6');
++	expect((await act('nzbget-43', 'remove')).status).toBe(200);
++	expect(work.rows.sonarr.some((r) => r.id === 8)).toBe(false);
++	expect(writes).toEqual([]);
++});
++
++it('works without SABnzbd and forgets a removed connection', async () => {
++	await admin.post('/manage?/remove', { id: 'sabnzbd' });
++	try {
++		const { html } = await admin.go('/activity');
++		expect(html).not.toContain('38 MB per second');
++		expect(html).toContain('manual.nzb');
++		await admin.post('/manage?/remove', { id: 'nzbget' });
++		expect((await admin.go('/activity')).html).not.toContain('manual.nzb');
++		expect((await act('nzbget', 'pause')).status).toBe(400);
++		expect(writes).toEqual([]);
++	} finally {
++		await admin.post('/manage?/save', { id: 'sabnzbd', url: services.sabnzbd, key: KEYS.sabnzbd });
++	}
++});
++
++it('rejects unauthorized, stale and unsupported actions before writing', async () => {
++	expect((await friend.post('/manage?/save', { id: 'nzbget', url, ...credentials })).status).toBe(403);
++	expect((await act('nzbget', 'pause', friend)).status).toBe(403);
++	expect((await act('nzbget-43', 'remove', friend)).status).toBe(403);
++	for (const [id, op] of [['44', 'remove'], ['42', 'up'], ['999', 'remove'], ['43', 'explode'], ['43', 'again']])
++		expect((await act('nzbget-' + id, op)).status).toBe(400);
++	expect(writes).toEqual([]);
++});
++
++it('sanitizes errors, refuses saved password reuse on changed paths and handles RPC false', async () => {
++	const test = (fields = {}) => admin.post('/manage?/test', { id: 'nzbget', url, ...fields });
++	expect((await test({ url: url + '/elsewhere' })).status).toBe(400);
++	const denied = await test({ ...credentials, secret: 'wrong' });
++	expect(denied.html).toContain('NZBGet refused access');
++	safe(denied.html);
++	mode = 'bad';
++	expect((await test()).html).toContain('Unexpected NZBGet response');
++	mode = 'error';
++	const failed = await save();
++	expect(failed.html).toContain('NZBGet rejected');
++	const page = await admin.go('/activity');
++	expect(page.html).toContain('38 MB per second');
++	safe(failed.html + page.html + app.log);
++	mode = 'false';
++	expect((await act('nzbget-43', 'remove')).html).toContain('NZBGet did not confirm');
++});
