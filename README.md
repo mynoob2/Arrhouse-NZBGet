@@ -75,6 +75,7 @@ You need Plex or Jellyfin, one of the two. Connect what else you have, and skip 
 | **Sonarr** and **Radarr** | The coming week, downloads, and the Library page |
 | **Tautulli** 2.18 or later | With Plex: what's popular, and better suggestions |
 | **SABnzbd** | Pausing and removing downloads |
+| **[NZBGet](docs/nzbget.md)** | Queue, speed, pause, resume, move up and remove in Activity |
 | **authentik**, or another OpenID Connect provider | Signing in with your own accounts and groups |
 | **PrunerrXT** | What leaves the library soon |
 | **OpenDVR** | TV recordings |

@@ -47,6 +47,11 @@ function read(data: FormData) {
 	const url = cleanUrl(text(data, 'url', 500));
 	if (!url) return no(`Enter a full address, such as ${SERVICES[id].example}`);
 	const parts = 'secretLabel' in SERVICES[id] ? [text(data, 'key', 500), text(data, 'secret', 500)] : null;
+	if (id === 'nzbget') {
+		if (!/^\/[\w./-]*$/.test(new URL(url).pathname) || url.endsWith('/jsonrpc')) return no('Use the NZBGet base address without credentials or /jsonrpc.');
+		if (parts?.[0].includes(':')) return no('The NZBGet username cannot contain a colon.');
+		if (!parts?.[0] !== !parts?.[1]) return no('Enter both the NZBGet username and password.');
+	}
 	if (parts && !parts[0] !== !parts[1]) return no('Enter both the key and the secret.');
 	const typed = parts ? parts.filter(Boolean).join(':') : text(data, 'key', 500);
 	const speed = text(data, 'speed', 12);
@@ -54,7 +59,8 @@ function read(data: FormData) {
 	const saved = getSetting(`url:${id}`);
 	// A saved key only ever goes to the address it was saved for.
 	const sameHost = saved !== '' && new URL(saved).origin === new URL(url).origin;
-	const key = typed || (sameHost ? getSecret(id) : '');
+	const key = typed || (sameHost && (id !== 'nzbget' || saved === url) ? getSecret(id) : '');
+	if (!key && id === 'nzbget') return no('Enter the NZBGet username and password for this address.');
 	if (!key) return no(saved && !sameHost ? 'The address changed, so please enter the key again.' : 'Enter the key too.');
 	const typedPublic = text(data, 'public', 500);
 	const open = typedPublic ? cleanUrl(typedPublic) : '';

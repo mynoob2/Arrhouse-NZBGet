@@ -1,4 +1,5 @@
 import { getSecret, getSetting, hasSecret, setSecret, setSetting } from '../db.js';
+import { tryNzbget } from './nzbget.js';
 import { tryDvr } from './opendvr.js';
 import { getJson, join, ServiceError } from './http.js';
 import { tryOpnsense } from './internet.js';
@@ -66,6 +67,11 @@ export const SERVICES = {
 		name: 'Tautulli', use: 'What is popular here, and for admins what was watched last', keyLabel: 'API key',
 		keyHelp: 'In Tautulli, open Settings > Web Interface. It is at the bottom, under API.',
 		example: 'http://192.168.1.10:8181', test: tryTautulli
+	},
+	nzbget: {
+		name: 'NZBGet', use: 'Controlling downloads in Activity', keyLabel: 'Username', secretLabel: 'Password',
+		keyHelp: 'Use the NZBGet base address without /jsonrpc. Enter the restricted username and password from Settings > Security.',
+		example: 'http://192.168.1.10:6789', test: tryNzbget
 	},
 	sabnzbd: {
 		name: 'SABnzbd', use: 'Controlling downloads in Activity', keyLabel: 'API key', example: 'http://192.168.1.10:8080',

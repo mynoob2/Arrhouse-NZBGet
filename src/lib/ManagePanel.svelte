@@ -329,10 +329,12 @@
 				<div class="going">
 					<div><strong>{d.title}</strong><p class="soft">{d.percent}% · {d.note}</p></div>
 					<div class="acts">
+						{#if page.data.admin || !d.id.startsWith('nzbget-')}
 						{#if d.canPause}<button class="btn sec" disabled={busy !== ''} onclick={() => step(d.id, d.paused ? 'resume' : 'pause')}>{d.paused ? 'Resume' : 'Pause'}</button>{/if}
 						{#if d.canMove}<button class="btn sec" disabled={busy !== ''} onclick={() => step(d.id, 'up')}>Move up</button>{/if}
 						{#if d.canRetry}<Remove title={d.title} what="Another copy" words press={() => step(d.id, 'again')} />{/if}
-						<Remove title={d.title} words press={() => step(d.id, 'remove')} />
+						{#if d.canRemove !== false}<Remove title={d.title} words press={() => step(d.id, 'remove')} />{/if}
+						{/if}
 					</div>
 				</div>
 			{/each}

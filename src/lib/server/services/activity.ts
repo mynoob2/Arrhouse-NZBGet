@@ -7,6 +7,7 @@ import { cameBack, clearHandled, handle, isHandled, refuseHandled, settle } from
 import { ServiceError } from './http.js';
 import { findByGuid, getItem, mediaReady, sectionsFor, type Item } from './media.js';
 import { keepIt, leaving, type Goodbye } from './prunerrxt.js';
+import { editGroup, nzbQueue, pauseNzbget, type Group } from './nzbget.js';
 import { moveTo, pauseAll, pauseOne, removeOne, sabQueue, type Slot } from './sabnzbd.js';
 import { isAnothers, likely, plain, type Likely } from './release-names.js';
 import { requestsFor, titleDetails, toTitle, type Kind } from './seerr.js';
@@ -15,7 +16,7 @@ import { forgetStreams, watching } from './streams.js';
 /** What the services are doing right now, in words, and the few things an admin can do about it. */
 
 /** After somebody did something about a download. The disks and the rest didn't change because of it. */
-export const forgetActivity = () => ([queues.sonarr, queues.radarr, sabQueue].forEach((s) => s.forget()), (looked = 0));
+export const forgetActivity = () => ([queues.sonarr, queues.radarr, sabQueue, nzbQueue].forEach((s) => s.forget()), (looked = 0));
 /** After a connection changed. */
 export function forgetServices() {
 	forgetActivity();
@@ -269,25 +270,34 @@ function jobNote({ first, all }: Job, who: string): string {
 // ---- The page.
 
 async function everything() {
-	const [sonarr, radarr, sab] = await Promise.all([queues.sonarr.get(), queues.radarr.get(), sabQueue.get()]);
+	const [sonarr, radarr, sab, nzbget] = await Promise.all([queues.sonarr.get(), queues.radarr.get(), sabQueue.get(), nzbQueue.get()]);
 	const list = [...jobs('radarr', radarr.value ?? []), ...jobs('sonarr', sonarr.value ?? [])];
 	const slots = sab.value?.slots ?? [];
 	await settle((key) => {
-		const [app, id] = [key.slice(0, key.indexOf('-')) as Arr | 'sab', key.slice(key.indexOf('-') + 1)];
-		if ({ sonarr, radarr, sab }[app]?.error) return null;
-		return list.some((j) => keyOf(j) === key) || slots.some((s) => s.nzo_id === id);
+		const [app, id] = [key.slice(0, key.indexOf('-')) as Arr | 'sab' | 'nzbget', key.slice(key.indexOf('-') + 1)];
+		if ({ sonarr, radarr, sab, nzbget }[app]?.error) return null;
+		const groups = nzbget.value?.groups ?? [];
+		if (app === 'nzbget') return groups.some((g) => String(g.id) === id);
+		return list.some((j) => keyOf(j) === key) || slots.some((s) => s.nzo_id === id) || (app !== 'sab' && groups.some((g) => g.downloadId === id));
 	});
-	return { sonarr, radarr, sab, whole: list, list: list.filter((j) => !isHandled(keyOf(j))) };
+	return { sonarr, radarr, sab, nzbget, whole: list, list: list.filter((j) => !isHandled(keyOf(j))) };
 }
 type Everything = Awaited<ReturnType<typeof everything>>;
 
-/** Downloads in the order they come in. SABnzbd's own list comes first, because only that one can be reordered. */
-function inOrder({ list, sab }: Everything): { slot: Slot | null; job: Job | null }[] {
+/** Each client has its own order. Append unmatched Arr jobs once. */
+interface Row { slot: Slot | null; group?: Group; job: Job | null }
+const rowId = ({ slot, group, job }: Row) => group ? `nzbget-${group.id}` : slot ? `sab-${slot.nzo_id}` : job!.id;
+
+function inOrder({ list, sab, nzbget }: Everything): Row[] {
 	const slots = (sab.value?.slots ?? []).filter((s) => !['sab', ...ARRS].some((app) => isHandled(`${app}-${s.nzo_id}`))).map((slot) => ({ slot, job: list.find((j) => j.first.downloadId === slot.nzo_id) ?? null }));
-	const taken = new Set(slots.map((s) => s.job));
-	return [...list.filter((j) => !taken.has(j) && !troubleWith(j)).map((job) => ({ slot: null, job })), ...slots].sort((a, b) => Number(!a.slot) - Number(!b.slot));
+	const groups = (nzbget.value?.groups ?? []).filter((g) =>
+		!isHandled(`nzbget-${g.id}`) && !ARRS.some((app) => isHandled(`${app}-${g.downloadId}`))
+	).map((group) => ({ slot: null, group, job: list.find((j) => j.first.downloadId === group.downloadId) ?? null }));
+	const taken = new Set([...slots, ...groups].map((s) => s.job));
+	return [...slots, ...groups, ...list.filter((j) => !taken.has(j) && !troubleWith(j)).map((job) => ({ slot: null, job }))];
 }
-const inQueue = (all: Everything, job: Job) => (all.sab.value?.slots ?? []).some((s) => s.nzo_id === job.first.downloadId);
+const inQueue = (all: Everything, job: Job) => (all.sab.value?.slots ?? []).some((s) => s.nzo_id === job.first.downloadId) ||
+	all.nzbget.value?.groups.some((g) => g.downloadId === job.first.downloadId);
 const problems = (all: Everything, list = all.list) => list.filter((j) => troubleWith(j) && !inQueue(all, j));
 
 async function lowSpace(): Promise<{ title: string; note: string } | null> {
@@ -333,9 +343,26 @@ function asDownloads(all: Everything, sections: string[], only: (job: Job | null
 	const paused = sab?.paused ?? false;
 	let place = 0;
 	const placed = inOrder(all).map((row) => ({ ...row, at: row.slot && row.slot.status !== 'Paused' ? place++ : -1 }));
-	return Promise.all(placed.filter(({ job }) => only(job)).map(async ({ slot, job, at }): Promise<Download> => {
+	return Promise.all(placed.filter(({ job }) => only(job)).map(async ({ slot, group, job, at }): Promise<Download> => {
 		const asked = job && askedBy(job);
 		const who = asked ? `for ${asked.who}` : '';
+		if (group) {
+			const queue = all.nzbget.value!;
+			const id = `nzbget-${group.id}`;
+			const stopped = group.status === 'PAUSED';
+			const eta = job && about(minutes(job.first.timeleft));
+			const state = !group.editable ? capital(group.status.toLowerCase().replaceAll('_', ' ')) + ' (read only)'
+				: stopped || queue.paused ? 'Paused' : group.status === 'DOWNLOADING' ? (eta ? `${capital(eta)} left` : 'Downloading') : 'Queued';
+			return {
+				id, title: job ? nameOf(job) : group.name,
+				...(job ? await lookOfJob(job, sections) : { poster: '', href: '' }),
+				note: words(cameBack(job ? keyOf(job) : id), 'NZBGet', state, group.size ? sizes(group.left, group.size) : '', who),
+				percent: group.size ? clamp(100 * (1 - group.left / group.size)) : 0,
+				paused: stopped, canPause: group.editable && !queue.paused,
+				canMove: group.editable && queue.groups[0] !== group,
+				canRemove: group.editable, canRetry: group.editable && job !== null && wanted(job).length > 0
+			};
+		}
 		const size = job?.all[0].size ?? 0;
 		return {
 			id: slot ? `sab-${slot.nzo_id}` : job!.id, title: job ? nameOf(job) : slot!.filename,
@@ -377,6 +404,7 @@ export interface Activity {
 	errors: Record<'downloads' | 'watching' | 'cleanup', string[]>;
 	space: { title: string; note: string } | null;
 	problems: Problem[];
+	nzbget: { paused: boolean; speed: string } | null;
 	speed: string;
 	paused: boolean;
 	downloads: Download[];
@@ -398,10 +426,14 @@ export async function activity(user: Pick<SessionUser, 'id' | 'email' | 'role'>)
 	const [troubles, downloads] = await Promise.all([asProblems(problems(all), sections), asDownloads(all, sections)]);
 
 	return {
-		connected: { downloads: on('sonarr') || on('radarr') || on('sabnzbd'), sab: sab !== null, watching: mediaReady(), cleanup: on('prunerrxt') },
+		connected: { downloads: on('sonarr') || on('radarr') || on('sabnzbd') || on('nzbget'), sab: sab !== null, watching: mediaReady(), cleanup: on('prunerrxt') },
 		errors: {
-			downloads: [...down('sonarr', all.sonarr.error), ...down('radarr', all.radarr.error), ...down('sabnzbd', all.sab.error)],
+			downloads: [...down('sonarr', all.sonarr.error), ...down('radarr', all.radarr.error), ...down('sabnzbd', all.sab.error), ...down('nzbget', all.nzbget.error)],
 			watching: down(mediaServer(), watched.error), cleanup: down('prunerrxt', goodbyes.error)
+		},
+		nzbget: all.nzbget.value && {
+			paused: all.nzbget.value.paused,
+			speed: all.nzbget.value.speed ? `${(all.nzbget.value.speed / 1e6).toFixed(2)} MB per second` : ''
 		},
 		space, problems: troubles, downloads, paused,
 		speed: speed >= 1e5 && !paused ? `${speed >= 1e6 ? Math.round(speed / 1e6) : (speed / 1e6).toFixed(1)} MB per second` : '',
@@ -421,7 +453,7 @@ export type Done = { message: string; log: string };
 const GONE = 'That one isn’t on the list anymore.';
 
 async function fresh() {
-	for (const s of [queues.sonarr, queues.radarr, sabQueue]) s.forget();
+	for (const s of [queues.sonarr, queues.radarr, sabQueue, nzbQueue]) s.forget();
 	return everything();
 }
 
@@ -437,35 +469,52 @@ export async function findJob(id: string): Promise<Job> {
 	return job;
 }
 
-export async function setPaused(paused: boolean): Promise<Done> {
+export async function setPaused(paused: boolean, nzbget = false): Promise<Done> {
+	if (nzbget) {
+		await pauseNzbget(paused);
+		return { message: paused ? 'NZBGet downloads are paused.' : 'NZBGet downloads are running again.', log: paused ? 'Paused NZBGet downloads' : 'Resumed NZBGet downloads' };
+	}
 	await pauseAll(paused);
 	return paused ? { message: 'All downloads are paused.', log: 'Paused all downloads' } : { message: 'Downloads are running again.', log: 'Resumed all downloads' };
 }
 
 export async function changeDownload(id: string, what: Step): Promise<Done> {
 	const all = await fresh();
-	const row = inOrder(all).find(({ slot, job }) => (slot ? `sab-${slot.nzo_id}` : job!.id) === id);
-	if (!row) throw new ServiceError(all.sab.error || GONE);
-	const { slot, job } = row;
-	const name = job ? nameOf(job) : slot!.filename;
+	const row = inOrder(all).find((r) => rowId(r) === id);
+	if (!row) throw new ServiceError((id.startsWith('nzbget-') ? all.nzbget.error : all.sab.error) || GONE);
+	const { slot, group, job } = row;
+	const name = job ? nameOf(job) : group?.name ?? slot!.filename;
+	if (group && !group.editable) throw new ServiceError('NZBGet controls are unavailable at this stage.');
 	if (what === 'remove') {
 		// Sonarr and Radarr take it out of the download app as well, and stop waiting for it.
 		if (job) await takeAway(job);
-		else await handle(`sab-${slot!.nzo_id}`, 'remove', () => removeOne(slot!.nzo_id));
+		else if (group) {
+			if (all.sonarr.error || all.radarr.error) throw new ServiceError('Cannot check who manages this NZBGet download. Try again when the queues are available.');
+			await handle(id, 'remove', () => editGroup(group.id, 'remove'));
+		} else await handle(`sab-${slot!.nzo_id}`, 'remove', () => removeOne(slot!.nzo_id));
 		return { message: `${name} was removed.`, log: `Removed the download of ${name}` };
 	}
 	if (what === 'again') {
 		if (!job) throw new ServiceError('It isn’t clear which title this is, so there is nothing to look for. Remove it instead.');
 		return anotherCopy(job);
 	}
-	if (!slot) throw new ServiceError('Only downloads in SABnzbd can be paused or moved.');
+	if (what === 'import') throw new ServiceError('Import is unavailable here.');
+	if (!slot && !group) throw new ServiceError('Only downloads in SABnzbd or NZBGet can be paused or moved.');
 	if (what === 'up') {
-		const slots = all.sab.value!.slots;
-		const above = slots[slots.indexOf(slot) - 1];
-		if (above) await moveTo(slot.nzo_id, above.nzo_id);
+		if (group) {
+			if (all.nzbget.value!.groups[0] === group) throw new ServiceError('That download is already first.');
+			await editGroup(group.id, 'up');
+		} else if (slot) {
+			const slots = all.sab.value!.slots;
+			const above = slots[slots.indexOf(slot) - 1];
+			if (above) await moveTo(slot.nzo_id, above.nzo_id);
+		}
 		return { message: `${name} moved up.`, log: `Moved up the download of ${name}` };
 	}
-	await pauseOne(slot.nzo_id, what === 'pause');
+	if (group) {
+		if (all.nzbget.value!.paused) throw new ServiceError('Resume the NZBGet queue first.');
+		await editGroup(group.id, what);
+	} else if (slot) await pauseOne(slot.nzo_id, what === 'pause');
 	return what === 'pause' ? { message: `${name} is paused.`, log: `Paused the download of ${name}` } : { message: `${name} is running again.`, log: `Resumed the download of ${name}` };
 }
 

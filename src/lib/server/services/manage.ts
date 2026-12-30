@@ -329,7 +329,8 @@ async function download({ arr, work }: Target, id: string, what: Step, user: Pic
 		if (user.role !== 'admin') throw new ServiceError('Only an admin can import it by hand.');
 		return importNow(id);
 	}
-	return id.startsWith('sab-') || (what !== 'again' && what !== 'remove') ? changeDownload(id, what) : fixProblem(id, what);
+	if (id.startsWith('nzbget-') && user.role !== 'admin') throw new ServiceError('Only an admin can control NZBGet.');
+	return id.startsWith('nzbget-') || id.startsWith('sab-') || (what !== 'again' && what !== 'remove') ? changeDownload(id, what) : fixProblem(id, what);
 }
 
 export async function change(key: string, c: Change, user: Pick<SessionUser, 'id' | 'email' | 'role' | 'name'>): Promise<Done> {

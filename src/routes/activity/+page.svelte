@@ -132,11 +132,20 @@
 			<h2>Downloads</h2>
 			{#if a.connected.sab && (a.downloads.length || a.paused)}
 				<form method="POST" action="?/all" {@attach keep}>
+					{#if a.nzbget}SABnzbd{/if}
 					{#if a.speed}<span class="soft">{a.speed}</span>{/if}
 					<button class="btn sec" name="do" value={a.paused ? 'resume' : 'pause'}>{a.paused ? 'Resume all' : 'Pause all'}</button>
 				</form>
 			{/if}
 		</div>
+		{#if a.nzbget}
+			<form class="top" method="POST" action="?/all" {@attach keep}>
+				<input type="hidden" name="id" value="nzbget" />
+				<strong>NZBGet</strong>
+				<span class="soft">{a.nzbget.paused ? 'Paused' : a.nzbget.speed || 'Idle'}</span>
+				<button class="btn sec" name="do" value={a.nzbget.paused ? 'resume' : 'pause'}>{a.nzbget.paused ? 'Resume all' : 'Pause all'}</button>
+			</form>
+		{/if}
 		{@render troubles(a.errors.downloads)}
 		<div>
 			{#each a.downloads as d (d.id)}
@@ -150,14 +159,14 @@
 							</button>
 						{/if}
 						{#if d.canRetry}<Remove title={d.title} what="Another copy" value="again" words />{/if}
-						<Remove title={d.title} />
+						{#if d.canRemove !== false}<Remove title={d.title} />{/if}
 					</form>
 				</ActivityRow>
 			{:else}
 				{#if !a.errors.downloads.length}<p class="soft none">Nothing is downloading.</p>{/if}
 			{/each}
 		</div>
-		{#if data.manages.includes('connections') && !a.connected.sab && !a.errors.downloads.length}<p class="soft">Connect SABnzbd in <a class="txt" href="/manage">Connections</a> to pause downloads and change their order.</p>{/if}
+		{#if data.manages.includes('connections') && !a.connected.sab && !a.nzbget && !a.errors.downloads.length}<p class="soft">Connect SABnzbd or NZBGet in <a class="txt" href="/manage">Connections</a> to pause downloads and change their order.</p>{/if}
 	</section>
 {/if}
 

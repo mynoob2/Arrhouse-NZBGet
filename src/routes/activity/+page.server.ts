@@ -39,7 +39,7 @@ export const actions: Actions = {
 		const said = what === 'fixed' || what === 'remove' ? closeReport(Number(text(data, 'id')), what === 'fixed', locals.user!.name) : { ok: false, message: 'That didn’t work. Reload the page and try again.' };
 		return said.ok ? said : fail(400, said);
 	},
-	all: act((_, what) => (what === 'pause' || what === 'resume' ? setPaused(what === 'pause') : null)),
+	all: act((id, what) => ((!id || id === 'nzbget') && (what === 'pause' || what === 'resume') ? setPaused(what === 'pause', id === 'nzbget') : null)),
 	download: act((id, what) => (what === 'pause' || what === 'resume' || what === 'up' || what === 'again' || what === 'remove' ? changeDownload(id, what) : null)),
 	fix: act((id, what) => (what === 'import' ? importNow(id) : what === 'again' || what === 'remove' ? fixProblem(id, what) : null)),
 	stuck: act(() => clearStuck()),
